@@ -48,9 +48,11 @@ pipeline {
             }
         }
 
-        stage('Security Scan (Trivy)') {
+        stage('Security Scan') {
             steps {
-                sh 'trivy image $IMAGE_NAME:$TAG || true'
+                sh '''
+                trivy image devops-app:latest || true
+                '''
             }
         }
 
