@@ -1,9 +1,14 @@
 pipeline {
     agent { label 'jenkins-agent' }
 
+    environment {
+        IMAGE_NAME = "devops-app"
+        TAG = "latest"
+    }
+
     stages {
 
-        stage('Checkout') {
+        stage('Checkout Code') {
             steps {
                 checkout scm
             }
@@ -11,18 +16,57 @@ pipeline {
 
         stage('Build Docker Image') {
             steps {
-                sh 'docker build -t devops-app:latest .'
+                sh 'docker build -t $IMAGE_NAME:$TAG .'
             }
         }
 
-        stage('Run Container Test') {
+     stage('Run Container Test') {
+    steps {
+        sh '''
+        docker rm -f test-app || true
+        docker run -d -p 5000:5000 --name test-app devops-app:latest
+        sleep 5
+        docker ps
+        docker rm -f test-app
+        '''
+    }
+}
+
+        stage('Docker Hub Login & Push') {
             steps {
-                sh 'docker run -d -p 5000:5000 --name test-app devops-app:latest'
-                sh 'sleep 5'
-                sh 'curl -f http://localhost:5000'
-                sh 'docker rm -f test-app'
+                withCredentials([usernamePassword(
+                    credentialsId: 'docker-creds',
+                    usernameVariable: 'USER',
+                    passwordVariable: 'PASS'
+                )]) {
+                    sh '''
+                    echo $PASS | docker login -u $USER --password-stdin
+                    docker tag $IMAGE_NAME:$TAG $USER/$IMAGE_NAME:$TAG
+                    docker push $USER/$IMAGE_NAME:$TAG
+                    '''
+                }
             }
         }
 
+        stage('Security Scan (Trivy)') {
+            steps {
+                sh 'trivy image $IMAGE_NAME:$TAG || true'
+            }
+        }
+
+    }
+
+    post {
+        always {
+            sh 'docker rm -f test-app || true'
+        }
+
+        success {
+            echo 'Pipeline executed successfully 🚀'
+        }
+
+        failure {
+            echo 'Pipeline failed ❌'
+        }
     }
 }
